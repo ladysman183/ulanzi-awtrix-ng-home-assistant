@@ -1,0 +1,83 @@
+# =====================================================================
+#  YOUTUBE EXTRA -> ULANZI TC001 (AWTRIX NG)
+#  Visualizzazioni totali (es. 2.28M) + notifica quando esce un nuovo video
+#  Richiede youtube_ulanzi.yaml (usa gli attributi del suo sensore:
+#  nessuna chiamata API in più)
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) Sostituisci "awtrix" con il prefisso MQTT del tuo orologio
+# =====================================================================
+
+automation:
+  # App: visualizzazioni totali del canale
+  - id: ulanzi_youtube_app_visualizzazioni
+    alias: "YouTube → Ulanzi: visualizzazioni totali"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: sensor.iscritti_youtube
+        attribute: viewCount
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: "{{ state_attr('sensor.iscritti_youtube', 'viewCount') | is_number }}"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/youtube_views
+          retain: true
+          payload: >-
+            {% set v = state_attr('sensor.iscritti_youtube', 'viewCount') | int %}
+            {% if v >= 1000000 %}{% set t = '%.2fM' % (v / 1000000) %}
+            {% elif v >= 1000 %}{% set t = '%.1fk' % (v / 1000) %}
+            {% else %}{% set t = v | string %}{% endif %}
+            {{ {
+              "text": t,
+              "textColor": "#BDBDBD",
+              "textAlign": "center",
+              "textOffsetX": 4,
+              "draw": [
+                ["rectFill", 0, 1, 8, 6, "#FF0000"],
+                ["pixel", 0, 1, "#000000"], ["pixel", 7, 1, "#000000"],
+                ["pixel", 0, 6, "#000000"], ["pixel", 7, 6, "#000000"],
+                ["line", 3, 2, 3, 5, "#FFFFFF"],
+                ["line", 4, 3, 4, 4, "#FFFFFF"]
+              ]
+            } | tojson }}
+
+  # Notifica: nuovo video pubblicato
+  - id: ulanzi_youtube_notifica_nuovo_video
+    alias: "YouTube → Ulanzi: nuovo video pubblicato"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.iscritti_youtube
+        attribute: videoCount
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.from_state is not none
+             and trigger.from_state.attributes.videoCount is defined
+             and trigger.to_state.attributes.videoCount | int(0)
+                 > trigger.from_state.attributes.videoCount | int(0) }}
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/notify
+          retain: false
+          payload: >-
+            {{ {
+              "text": "NUOVO VIDEO ONLINE! #" ~ (trigger.to_state.attributes.videoCount | int),
+              "palette": "Rainbow",
+              "textColor": "palette",
+              "repeat": 2,
+              "textOffsetX": 4,
+              "draw": [
+                ["rectFill", 0, 1, 8, 6, "#FF0000"],
+                ["pixel", 0, 1, "#000000"], ["pixel", 7, 1, "#000000"],
+                ["pixel", 0, 6, "#000000"], ["pixel", 7, 6, "#000000"],
+                ["line", 3, 2, 3, 5, "#FFFFFF"],
+                ["line", 4, 3, 4, 4, "#FFFFFF"]
+              ]
+            } | tojson }}

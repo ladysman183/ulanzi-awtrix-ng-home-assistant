@@ -1,0 +1,92 @@
+# =====================================================================
+#  EURO RISPARMIATI COL SOLE -> ULANZI TC001 (AWTRIX NG)
+#  App con la moneta (dalle 7 alle 22) + riepilogo serale alle 21:00
+#  Calcolo: energia solare consumata in casa oggi (kWh) x tariffa (€/kWh)
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) sensor.fv_autoconsumo_oggi -> kWh di energia solare usata in casa
+#     oggi (si azzera a mezzanotte). Es. GoodWe SEMS: "daily self use"
+#  2) tariffa: imposta il tuo prezzo in input_number.tariffa_energia
+#     (Impostazioni > Dispositivi > Aiutanti). Se hai già un helper con
+#     questo nome, CANCELLA il blocco input_number qui sotto
+#  3) "awtrix" -> prefisso MQTT del tuo orologio
+# =====================================================================
+
+input_number:
+  tariffa_energia:
+    name: "Tariffa energia"
+    min: 0
+    max: 1
+    step: 0.001
+    initial: 0.25
+    unit_of_measurement: "€/kWh"
+    icon: mdi:currency-eur
+
+automation:
+  - id: ulanzi_risparmio_app
+    alias: "Risparmio → Ulanzi: euro risparmiati oggi"
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/10"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/risparmio
+          retain: true
+          payload: >-
+            {% set kwh = states('sensor.fv_autoconsumo_oggi') | float(0) %}
+            {% set euro = kwh * (states('input_number.tariffa_energia') | float(0.25)) %}
+            {% set ora = now().hour %}
+            {% if euro < 0.01 or ora < 7 or ora >= 22 %}{% else %}
+            {{ {
+              "text": ('%.2f' % euro) | replace('.', ',') ~ "€",
+              "textColor": "#FFC107",
+              "textAlign": "start",
+              "textOffsetX": 9,
+              "draw": [
+                ["rectFill", 1, 1, 6, 6, "#FFC107"],
+                ["pixel", 1, 1, "#000000"], ["pixel", 6, 1, "#000000"],
+                ["pixel", 1, 6, "#000000"], ["pixel", 6, 6, "#000000"],
+                ["line", 3, 2, 5, 2, "#E65100"], ["line", 3, 2, 3, 5, "#E65100"],
+                ["line", 3, 5, 5, 5, "#E65100"],
+                ["line", 2, 3, 4, 3, "#E65100"], ["line", 2, 4, 4, 4, "#E65100"]
+              ]
+            } | tojson }}
+            {% endif %}
+
+  - id: ulanzi_risparmio_notifica_serale
+    alias: "Risparmio → Ulanzi: riepilogo serale"
+    mode: single
+    triggers:
+      - trigger: time
+        at: "21:00:00"
+    variables:
+      euro: >-
+        {{ (states('sensor.fv_autoconsumo_oggi') | float(0))
+           * (states('input_number.tariffa_energia') | float(0.25)) }}
+    conditions:
+      - condition: template
+        value_template: "{{ euro | float(0) >= 0.01 }}"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/notify
+          retain: false
+          payload: >-
+            {{ {
+              "text": "OGGI RISPARMIATI " ~ (('%.2f' % (euro | float)) | replace('.', ',')) ~ "€",
+              "textColor": "#FFC107",
+              "repeat": 2,
+              "textOffsetX": 9,
+              "draw": [
+                ["rectFill", 1, 1, 6, 6, "#FFC107"],
+                ["pixel", 1, 1, "#000000"], ["pixel", 6, 1, "#000000"],
+                ["pixel", 1, 6, "#000000"], ["pixel", 6, 6, "#000000"],
+                ["line", 3, 2, 5, 2, "#E65100"], ["line", 3, 2, 3, 5, "#E65100"],
+                ["line", 3, 5, 5, 5, "#E65100"],
+                ["line", 2, 3, 4, 3, "#E65100"], ["line", 2, 4, 4, 4, "#E65100"]
+              ]
+            } | tojson }}

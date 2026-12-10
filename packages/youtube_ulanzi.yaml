@@ -1,0 +1,109 @@
+# =====================================================================
+#  YOUTUBE -> ULANZI TC001 (AWTRIX NG)
+#  Iscritti del canale con logo YouTube + notifica arcobaleno quando salgono
+#  Progetto: https://github.com/ladysman183
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) In secrets.yaml aggiungi la riga (con il TUO canale e la TUA chiave API):
+#     youtube_canale_url: "https://www.googleapis.com/youtube/v3/channels?part=statistics&forHandle=%40TUOCANALE&key=TUA_CHIAVE_API"
+#     (%40 = la chiocciola @ del nome del canale)
+#  2) Sostituisci "awtrix" con il prefisso MQTT del tuo orologio
+#     (lo trovi nell'interfaccia web dell'orologio, scheda System/MQTT)
+# ---------------------------------------------------------------------
+#  NOTA: sopra i 1.000 iscritti YouTube arrotonda il numero pubblico a
+#  3 cifre (1.033 -> 1030). Il contatore sale quindi a scatti di 10.
+# =====================================================================
+
+rest:
+  - resource: !secret youtube_canale_url
+    scan_interval: 300        # 1 unità di quota a chiamata: ~288 al giorno su 10.000
+    timeout: 20
+    sensor:
+      - name: "Iscritti YouTube"
+        unique_id: ulanzi_youtube_iscritti
+        icon: mdi:youtube
+        unit_of_measurement: "iscritti"
+        state_class: measurement
+        availability: >-
+          {{ value_json is mapping
+             and value_json.get('items') is not none
+             and value_json['items'] | count > 0 }}
+        value_template: >-
+          {% if value_json is mapping and value_json.get('items') %}
+            {{ value_json['items'][0]['statistics']['subscriberCount'] | int(0) }}
+          {% else %}0{% endif %}
+        json_attributes_path: "$.items[0].statistics"
+        json_attributes:
+          - viewCount
+          - videoCount
+
+automation:
+  # App fissa: logo YouTube + numero iscritti
+  - id: ulanzi_youtube_app_iscritti
+    alias: "YouTube → Ulanzi: aggiorna app iscritti"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.iscritti_youtube
+        to: ~
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: "{{ states('sensor.iscritti_youtube') | is_number }}"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/youtube
+          retain: true
+          payload: >-
+            {{ {
+              "text": (states('sensor.iscritti_youtube') | int) | string,
+              "textColor": "#FFFFFF",
+              "textAlign": "center",
+              "textOffsetX": 4,
+              "draw": [
+                ["rectFill", 0, 1, 8, 6, "#FF0000"],
+                ["pixel", 0, 1, "#000000"], ["pixel", 7, 1, "#000000"],
+                ["pixel", 0, 6, "#000000"], ["pixel", 7, 6, "#000000"],
+                ["line", 3, 2, 3, 5, "#FFFFFF"],
+                ["line", 4, 3, 4, 4, "#FFFFFF"]
+              ]
+            } | tojson }}
+
+  # Notifica arcobaleno quando gli iscritti aumentano
+  - id: ulanzi_youtube_notifica_nuovi_iscritti
+    alias: "YouTube → Ulanzi: festa nuovi iscritti"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.iscritti_youtube
+        to: ~
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.from_state is not none
+             and trigger.from_state.state | is_number
+             and trigger.to_state.state | is_number
+             and trigger.to_state.state | int > trigger.from_state.state | int }}
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/notify
+          retain: false
+          payload: >-
+            {% set nuovi = trigger.to_state.state | int - trigger.from_state.state | int %}
+            {{ {
+              "text": "+" ~ nuovi ~ " ISCRITTI! " ~ (trigger.to_state.state | int),
+              "palette": "Rainbow",
+              "textColor": "palette",
+              "repeat": 2,
+              "textOffsetX": 4,
+              "draw": [
+                ["rectFill", 0, 1, 8, 6, "#FF0000"],
+                ["pixel", 0, 1, "#000000"], ["pixel", 7, 1, "#000000"],
+                ["pixel", 0, 6, "#000000"], ["pixel", 7, 6, "#000000"],
+                ["line", 3, 2, 3, 5, "#FFFFFF"],
+                ["line", 4, 3, 4, 4, "#FFFFFF"]
+              ]
+            } | tojson }}

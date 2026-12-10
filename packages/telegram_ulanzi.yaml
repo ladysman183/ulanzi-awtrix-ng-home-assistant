@@ -1,0 +1,98 @@
+# =====================================================================
+#  TELEGRAM -> ULANZI TC001 (AWTRIX NG)
+#  Iscritti di un canale Telegram pubblico + notifica a ogni nuovo iscritto
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) Sostituisci TUOCANALE con il nome del tuo canale (quello di t.me/...)
+#  2) Sostituisci "awtrix" con il prefisso MQTT del tuo orologio
+# ---------------------------------------------------------------------
+#  Prova prima dal terminale di Home Assistant:
+#  curl -s "https://t.me/TUOCANALE" | grep -oE '[0-9][0-9 ]* (subscribers|subscriber|iscritti)' | head -n 1
+# =====================================================================
+
+command_line:
+  - sensor:
+      name: "Iscritti Telegram"
+      unique_id: ulanzi_telegram_iscritti
+      icon: mdi:send
+      unit_of_measurement: "iscritti"
+      state_class: measurement
+      scan_interval: 900
+      command_timeout: 30
+      command: >-
+        curl -s -L --max-time 25 "https://t.me/TUOCANALE"
+        | grep -oE '[0-9][0-9 ]* (subscribers|subscriber|iscritti)'
+        | head -n 1 | tr -cd '0-9'
+      availability: "{{ value is defined and value | is_number }}"
+      value_template: "{{ value | int(0) if value | is_number else 0 }}"
+
+automation:
+  - id: ulanzi_telegram_app_iscritti
+    alias: "Telegram → Ulanzi: aggiorna app iscritti"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.iscritti_telegram
+        to: ~
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: "{{ states('sensor.iscritti_telegram') | is_number }}"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/telegram
+          retain: true
+          payload: >-
+            {{ {
+              "text": (states('sensor.iscritti_telegram') | int) | string,
+              "textColor": "#FFFFFF",
+              "textAlign": "center",
+              "textOffsetX": 4,
+              "draw": [
+                ["rectFill", 0, 0, 8, 8, "#29B6F6"],
+                ["pixel", 0, 0, "#000000"], ["pixel", 7, 0, "#000000"],
+                ["pixel", 0, 7, "#000000"], ["pixel", 7, 7, "#000000"],
+                ["line", 1, 4, 6, 1, "#FFFFFF"],
+                ["line", 3, 5, 6, 1, "#FFFFFF"],
+                ["pixel", 3, 6, "#FFFFFF"]
+              ]
+            } | tojson }}
+
+  - id: ulanzi_telegram_notifica_nuovi_iscritti
+    alias: "Telegram → Ulanzi: festa nuovi iscritti"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.iscritti_telegram
+        to: ~
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.from_state is not none
+             and trigger.from_state.state | is_number
+             and trigger.to_state.state | is_number
+             and trigger.to_state.state | int > trigger.from_state.state | int }}
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/notify
+          retain: false
+          payload: >-
+            {% set nuovi = trigger.to_state.state | int - trigger.from_state.state | int %}
+            {{ {
+              "text": "+" ~ nuovi ~ " SU TELEGRAM! " ~ (trigger.to_state.state | int),
+              "palette": "Rainbow",
+              "textColor": "palette",
+              "repeat": 2,
+              "textOffsetX": 4,
+              "draw": [
+                ["rectFill", 0, 0, 8, 8, "#29B6F6"],
+                ["pixel", 0, 0, "#000000"], ["pixel", 7, 0, "#000000"],
+                ["pixel", 0, 7, "#000000"], ["pixel", 7, 7, "#000000"],
+                ["line", 1, 4, 6, 1, "#FFFFFF"],
+                ["line", 3, 5, 6, 1, "#FFFFFF"],
+                ["pixel", 3, 6, "#FFFFFF"]
+              ]
+            } | tojson }}

@@ -1,0 +1,62 @@
+# =====================================================================
+#  GRAFICO FOTOVOLTAICO -> ULANZI TC001 (AWTRIX NG)
+#  Barre della produzione delle ultime ~6 ore (23 barre, una ogni 15 minuti)
+#  Lo storico si riempie da solo: le prime barre compaiono dopo 15 minuti
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) sensor.fv_potenza  -> potenza del fotovoltaico in W (2 punti)
+#  2) "awtrix"           -> prefisso MQTT del tuo orologio
+#  Dopo averlo aggiunto serve un RIAVVIO (crea un nuovo sensore template)
+# =====================================================================
+
+template:
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/15"
+    sensor:
+      - name: "Storico FV Ulanzi"
+        unique_id: ulanzi_storico_fv
+        unit_of_measurement: "W"
+        icon: mdi:chart-bar
+        state: "{{ states('sensor.fv_potenza') | float(0) | round(0) | int }}"
+        attributes:
+          valori: >-
+            {% set vecchi = this.attributes.get('valori', []) if this is defined and this.attributes is defined else [] %}
+            {{ (vecchi + [states('sensor.fv_potenza') | float(0) | round(0) | int])[-23:] }}
+
+automation:
+  - id: ulanzi_grafico_fv_app
+    alias: "Fotovoltaico → Ulanzi: grafico produzione"
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/15"
+        seconds: "20"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/grafico_fv
+          retain: true
+          payload: >-
+            {% set vals = state_attr('sensor.storico_fv_ulanzi', 'valori') or [] %}
+            {% if vals | count == 0 or vals | max < 50 %}{% else %}
+            {% set mx = [vals | max, 1000] | max %}
+            {% set s = '#FFB300' %}
+            {% set ns = namespace(d=[
+              ["rectFill", 2, 2, 4, 4, s],
+              ["line", 3, 0, 4, 0, s], ["line", 3, 7, 4, 7, s],
+              ["line", 0, 3, 0, 4, s], ["line", 7, 3, 7, 4, s],
+              ["pixel", 1, 1, s], ["pixel", 6, 1, s],
+              ["pixel", 1, 6, s], ["pixel", 6, 6, s]
+            ]) %}
+            {% for v in vals %}
+              {% set h = ((v / mx) * 8) | round(0) | int %}
+              {% if h > 0 %}
+                {% set c = '#FFD54F' if h >= 6 else ('#FFA000' if h >= 3 else '#FF6F00') %}
+                {% set ns.d = ns.d + [["rectFill", 9 + loop.index0, 8 - h, 1, h, c]] %}
+              {% endif %}
+            {% endfor %}
+            {{ {"draw": ns.d} | tojson }}
+            {% endif %}

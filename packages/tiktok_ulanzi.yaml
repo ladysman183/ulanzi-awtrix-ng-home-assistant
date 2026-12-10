@@ -1,0 +1,103 @@
+# =====================================================================
+#  TIKTOK -> ULANZI TC001 (AWTRIX NG)
+#  Follower con logo TikTok + notifica arcobaleno quando salgono
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) Sostituisci TUONOME con il tuo nome utente TikTok (senza @)
+#  2) Sostituisci "awtrix" con il prefisso MQTT del tuo orologio
+# ---------------------------------------------------------------------
+#  COME FUNZIONA: legge il numero dalla pagina "embed" pubblica del
+#  profilo (non è un'API ufficiale: se TikTok la cambia, il sensore va
+#  "non disponibile" e l'orologio resta fermo all'ultimo numero valido).
+#  Prova prima dal terminale di Home Assistant:
+#  curl -s -L -A "Mozilla/5.0" "https://www.tiktok.com/embed/@TUONOME" | grep -oE 'followerCount":[0-9]+' | head -n 1
+# =====================================================================
+
+command_line:
+  - sensor:
+      name: "Follower TikTok"
+      unique_id: ulanzi_tiktok_follower
+      icon: mdi:music-note
+      unit_of_measurement: "follower"
+      state_class: measurement
+      scan_interval: 900        # ogni 15 minuti: più spesso rischi il blocco
+      command_timeout: 30
+      command: >-
+        curl -s -L --max-time 25
+        -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+        -H "Accept-Language: it-IT,it;q=0.9"
+        "https://www.tiktok.com/embed/@TUONOME"
+        | grep -oE 'followerCount":[0-9]+' | head -n 1 | grep -oE '[0-9]+'
+      availability: "{{ value is defined and value | is_number }}"
+      value_template: "{{ value | int(0) if value | is_number else 0 }}"
+
+automation:
+  - id: ulanzi_tiktok_app_follower
+    alias: "TikTok → Ulanzi: aggiorna app follower"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.follower_tiktok
+        to: ~
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: "{{ states('sensor.follower_tiktok') | is_number }}"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/tiktok
+          retain: true
+          payload: >-
+            {{ {
+              "text": (states('sensor.follower_tiktok') | int) | string,
+              "textColor": "#FFFFFF",
+              "textAlign": "center",
+              "textOffsetX": 4,
+              "draw": [
+                ["line", 3, 1, 3, 6, "#25F4EE"], ["pixel", 4, 1, "#25F4EE"],
+                ["pixel", 5, 2, "#25F4EE"], ["rectFill", 1, 5, 2, 2, "#25F4EE"],
+                ["line", 5, 1, 5, 6, "#FE2C55"], ["pixel", 6, 1, "#FE2C55"],
+                ["pixel", 7, 2, "#FE2C55"], ["rectFill", 3, 5, 2, 2, "#FE2C55"],
+                ["line", 4, 1, 4, 6, "#FFFFFF"], ["pixel", 5, 1, "#FFFFFF"],
+                ["pixel", 6, 2, "#FFFFFF"], ["rectFill", 2, 5, 2, 2, "#FFFFFF"]
+              ]
+            } | tojson }}
+
+  - id: ulanzi_tiktok_notifica_nuovi_follower
+    alias: "TikTok → Ulanzi: festa nuovi follower"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.follower_tiktok
+        to: ~
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.from_state is not none
+             and trigger.from_state.state | is_number
+             and trigger.to_state.state | is_number
+             and trigger.to_state.state | int > trigger.from_state.state | int }}
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/notify
+          retain: false
+          payload: >-
+            {% set nuovi = trigger.to_state.state | int - trigger.from_state.state | int %}
+            {{ {
+              "text": "+" ~ nuovi ~ " FOLLOWER! " ~ (trigger.to_state.state | int),
+              "palette": "Rainbow",
+              "textColor": "palette",
+              "repeat": 2,
+              "textOffsetX": 4,
+              "draw": [
+                ["line", 3, 1, 3, 6, "#25F4EE"], ["pixel", 4, 1, "#25F4EE"],
+                ["pixel", 5, 2, "#25F4EE"], ["rectFill", 1, 5, 2, 2, "#25F4EE"],
+                ["line", 5, 1, 5, 6, "#FE2C55"], ["pixel", 6, 1, "#FE2C55"],
+                ["pixel", 7, 2, "#FE2C55"], ["rectFill", 3, 5, 2, 2, "#FE2C55"],
+                ["line", 4, 1, 4, 6, "#FFFFFF"], ["pixel", 5, 1, "#FFFFFF"],
+                ["pixel", 6, 2, "#FFFFFF"], ["rectFill", 2, 5, 2, 2, "#FFFFFF"]
+              ]
+            } | tojson }}
