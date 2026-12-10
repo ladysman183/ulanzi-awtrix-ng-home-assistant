@@ -1,0 +1,62 @@
+# =====================================================================
+#  MOVIMENTO IN GARAGE DI NOTTE -> ULANZI TC001 (AWTRIX NG)
+#  Dalle 23 alle 6: casetta rossa e "MOVIMENTO IN GARAGE!" che lampeggia.
+#  Nessuna sirena. Non si ripete per 2 minuti.
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) binary_sensor.movimento_garage_1 / _2 -> sensori del garage
+#  2) orari nella condizione (after / before)
+#  3) binary_sensor.presenza_salotto_1 / _2 -> se non li hai, cancella
+#     il blocco "if" in fondo (rispegne il display se non c'è nessuno)
+#  4) "awtrix" -> prefisso MQTT del tuo orologio
+# =====================================================================
+
+automation:
+  - id: ulanzi_garage_movimento_notte
+    alias: "Garage → Ulanzi: movimento di notte"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.movimento_garage_1
+          - binary_sensor.movimento_garage_2
+        to: "on"
+    conditions:
+      - condition: time
+        after: "23:00:00"
+        before: "06:00:00"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/display
+          payload: '{"power":true}'
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/notify
+          retain: false
+          payload: >-
+            {{ {
+              "text": "MOVIMENTO IN GARAGE!",
+              "textColor": "#EF5350",
+              "repeat": 4,
+              "textOffsetX": 4,
+              "draw": [
+                ["line", 0, 3, 3, 0, "#EF5350"],
+                ["line", 4, 0, 7, 3, "#EF5350"],
+                ["rect", 1, 3, 6, 5, "#EF5350"],
+                ["rectFill", 3, 5, 2, 3, "#EF5350"]
+              ]
+            } | tojson }}
+      - delay: "00:02:00"
+      - if:
+          - condition: state
+            entity_id: binary_sensor.presenza_salotto_1
+            state: "off"
+          - condition: state
+            entity_id: binary_sensor.presenza_salotto_2
+            state: "off"
+        then:
+          - action: mqtt.publish
+            data:
+              topic: awtrix/cmd/display
+              payload: '{"power":false}'

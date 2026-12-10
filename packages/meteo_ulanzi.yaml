@@ -1,0 +1,59 @@
+# =====================================================================
+#  METEO -> ULANZI TC001 (AWTRIX NG)
+#  Temperatura esterna con icona: sole, luna, nuvola, sole e nuvola,
+#  pioggia, neve. Colore del numero: azzurro (freddo), bianco, arancio (caldo)
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) weather.forecast_casa -> la tua entità meteo
+#     (Strumenti per sviluppatori > Stati, cerca "weather.")
+#  2) "awtrix" -> prefisso MQTT del tuo orologio
+#  Se al posto di ° vedi un quadratino, sostituisci "°" con "C"
+# =====================================================================
+
+automation:
+  - id: ulanzi_meteo_app
+    alias: "Meteo → Ulanzi: temperatura e cielo"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: weather.forecast_casa
+      - trigger: time_pattern
+        minutes: "/15"
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: "{{ state_attr('weather.forecast_casa', 'temperature') | is_number }}"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/meteo
+          retain: true
+          payload: >-
+            {% set cielo = states('weather.forecast_casa') %}
+            {% set temp = state_attr('weather.forecast_casa', 'temperature') | float | round(0) | int %}
+            {% set g = '#E0E0E0' %}
+            {% if cielo == 'sunny' %}
+              {% set s = '#FFB300' %}
+              {% set d = [["rectFill",2,2,4,4,s],["line",3,0,4,0,s],["line",3,7,4,7,s],["line",0,3,0,4,s],["line",7,3,7,4,s],["pixel",1,1,s],["pixel",6,1,s],["pixel",1,6,s],["pixel",6,6,s]] %}
+            {% elif cielo == 'clear-night' %}
+              {% set m = '#FFF59D' %}
+              {% set d = [["line",1,2,1,5,m],["line",2,1,2,6,m],["line",3,0,4,0,m],["line",3,7,4,7,m]] %}
+            {% elif cielo == 'partlycloudy' %}
+              {% set d = [["rectFill",4,1,3,3,"#FFB300"],["line",2,4,3,4,g],["rectFill",1,5,5,2,g]] %}
+            {% elif cielo in ['rainy', 'pouring', 'lightning-rainy', 'hail', 'lightning'] %}
+              {% set b = '#42A5F5' %}
+              {% set d = [["line",3,1,4,1,g],["line",2,2,5,2,g],["rectFill",1,3,6,2,g],["pixel",2,6,b],["pixel",4,7,b],["pixel",6,6,b]] %}
+            {% elif cielo in ['snowy', 'snowy-rainy'] %}
+              {% set d = [["line",3,1,4,1,"#9E9E9E"],["line",2,2,5,2,"#9E9E9E"],["rectFill",1,3,6,2,"#9E9E9E"],["pixel",2,6,"#FFFFFF"],["pixel",4,7,"#FFFFFF"],["pixel",6,6,"#FFFFFF"]] %}
+            {% else %}
+              {% set d = [["line",3,2,4,2,g],["line",2,3,5,3,g],["rectFill",1,4,6,2,g]] %}
+            {% endif %}
+            {% set c = '#4FC3F7' if temp <= 5 else ('#FFFFFF' if temp <= 25 else '#FF7043') %}
+            {{ {
+              "text": temp | string ~ "°",
+              "textColor": c,
+              "textAlign": "center",
+              "textOffsetX": 4,
+              "draw": d
+            } | tojson }}

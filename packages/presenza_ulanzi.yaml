@@ -1,0 +1,51 @@
+# =====================================================================
+#  ACCESO SOLO SE C'È QUALCUNO -> ULANZI TC001 (AWTRIX NG)
+#  Il display si spegne dopo 10 minuti senza nessuno nella stanza
+#  e si riaccende appena entri. Risparmia corrente e fa scena.
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) binary_sensor.presenza_salotto_1 / _2 -> sensori di presenza
+#     (mmWave consigliati) della stanza dell'orologio. Con un solo
+#     sensore cancella le righe del secondo
+#  2) "for: 00:10:00" -> dopo quanto spegnere
+#  3) "awtrix" -> prefisso MQTT del tuo orologio
+# =====================================================================
+
+automation:
+  - id: ulanzi_presenza_accendi
+    alias: "Presenza → Ulanzi: accendi display"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.presenza_salotto_1
+          - binary_sensor.presenza_salotto_2
+        to: "on"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/display
+          payload: '{"power":true}'
+
+  - id: ulanzi_presenza_spegni
+    alias: "Presenza → Ulanzi: spegni display"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.presenza_salotto_1
+          - binary_sensor.presenza_salotto_2
+        to: "off"
+        for: "00:10:00"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.presenza_salotto_1
+        state: "off"
+      - condition: state
+        entity_id: binary_sensor.presenza_salotto_2
+        state: "off"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/display
+          payload: '{"power":false}'

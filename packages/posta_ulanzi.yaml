@@ -1,0 +1,88 @@
+# =====================================================================
+#  POSTA ARRIVATA -> ULANZI TC001 (AWTRIX NG)
+#  Un sensore di movimento nella cassetta della posta: quando scatta,
+#  busta gialla che lampeggia + app "POSTA" per 12 ore.
+#  La togli premendo il tasto centrale dell'orologio.
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) binary_sensor.cassetta_posta -> sensore (PIR / contatto) della cassetta
+#  2) binary_sensor.presenza_salotto_1 / _2 -> sensori di presenza della
+#     stanza dell'orologio (servono per rispegnere il display dopo 5 minuti
+#     se non c'è nessuno). Se non li hai, cancella il blocco "if" in fondo
+#  3) "awtrix" -> prefisso MQTT del tuo orologio
+# =====================================================================
+
+automation:
+  - id: ulanzi_posta_arrivata
+    alias: "Posta → Ulanzi: posta arrivata"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.cassetta_posta
+        to: "on"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/display
+          payload: '{"power":true}'
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/notify
+          retain: false
+          payload: >-
+            {{ {
+              "text": "POSTA ARRIVATA!",
+              "textColor": "#FFD54F",
+              "repeat": 3,
+              "textOffsetX": 4,
+              "draw": [
+                ["rect", 0, 1, 8, 6, "#FFD54F"],
+                ["line", 1, 2, 3, 4, "#FFD54F"],
+                ["line", 6, 2, 4, 4, "#FFD54F"]
+              ]
+            } | tojson }}
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/posta
+          retain: false
+          payload: >-
+            {{ {
+              "text": "POSTA",
+              "textColor": "#FFD54F",
+              "textAlign": "center",
+              "textOffsetX": 4,
+              "lifetimeMs": 43200000,
+              "draw": [
+                ["rect", 0, 1, 8, 6, "#FFD54F"],
+                ["line", 1, 2, 3, 4, "#FFD54F"],
+                ["line", 6, 2, 4, 4, "#FFD54F"]
+              ]
+            } | tojson }}
+      # pausa: non ripete la notifica se il sensore scatta più volte
+      - delay: "00:05:00"
+      - if:
+          - condition: state
+            entity_id: binary_sensor.presenza_salotto_1
+            state: "off"
+          - condition: state
+            entity_id: binary_sensor.presenza_salotto_2
+            state: "off"
+        then:
+          - action: mqtt.publish
+            data:
+              topic: awtrix/cmd/display
+              payload: '{"power":false}'
+
+  - id: ulanzi_posta_ritirata
+    alias: "Posta → Ulanzi: posta ritirata (tasto centrale)"
+    mode: single
+    triggers:
+      - trigger: mqtt
+        topic: awtrix/state/buttons/select
+        payload: "1"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/posta
+          retain: false
+          payload: ""

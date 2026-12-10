@@ -1,0 +1,47 @@
+# =====================================================================
+#  PISCINA IN FUNZIONE -> ULANZI TC001 (AWTRIX NG)
+#  Onde blu + temperatura esterna, visibile solo con la pompa accesa
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) switch.pompa_piscina -> interruttore della pompa (2 punti:
+#     nel trigger e nella riga "set pompa")
+#  2) sensor.temperatura_esterna -> temperatura da mostrare
+#     (esterna o dell'acqua, se hai una sonda)
+#  3) "awtrix" -> prefisso MQTT del tuo orologio
+# =====================================================================
+
+automation:
+  - id: ulanzi_piscina_app
+    alias: "Piscina → Ulanzi: pompa in funzione"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: switch.pompa_piscina
+      - trigger: time_pattern
+        minutes: "/15"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/piscina
+          retain: true
+          payload: >-
+            {% set pompa = 'switch.pompa_piscina' %}
+            {% if not is_state(pompa, 'on') %}{% else %}
+            {% set t = states('sensor.temperatura_esterna') %}
+            {% set testo = ((t | float | round(0) | int) | string ~ "°") if t | is_number else "ON" %}
+            {% set a = '#29B6F6' %}{% set b = '#0288D1' %}
+            {{ {
+              "text": testo,
+              "textColor": a,
+              "textAlign": "center",
+              "textOffsetX": 4,
+              "draw": [
+                ["pixel", 0, 2, a], ["pixel", 1, 1, a], ["pixel", 2, 2, a], ["pixel", 3, 1, a],
+                ["pixel", 4, 2, a], ["pixel", 5, 1, a], ["pixel", 6, 2, a], ["pixel", 7, 1, a],
+                ["pixel", 0, 5, b], ["pixel", 1, 4, b], ["pixel", 2, 5, b], ["pixel", 3, 4, b],
+                ["pixel", 4, 5, b], ["pixel", 5, 4, b], ["pixel", 6, 5, b], ["pixel", 7, 4, b]
+              ]
+            } | tojson }}
+            {% endif %}

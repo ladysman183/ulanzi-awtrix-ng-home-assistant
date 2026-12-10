@@ -1,0 +1,67 @@
+# =====================================================================
+#  ROBOT ASPIRAPOLVERE -> ULANZI TC001 (AWTRIX NG)
+#  Notifica "PULIZIA FINITA" quando torna alla base
+#  Notifica rossa "ROBOT BLOCCATO!" quando va in errore
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) vacuum.robot -> la tua entità robot (Strumenti per sviluppatori >
+#     Stati, cerca "vacuum.")  (2 punti)
+#  2) "awtrix" -> prefisso MQTT del tuo orologio
+# =====================================================================
+
+automation:
+  - id: ulanzi_robot_pulizia_finita
+    alias: "Robot → Ulanzi: pulizia finita"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: vacuum.robot
+        from:
+          - cleaning
+          - returning
+        to: docked
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/notify
+          retain: false
+          payload: >-
+            {{ {
+              "text": "PULIZIA FINITA",
+              "textColor": "#4FC3F7",
+              "repeat": 2,
+              "textOffsetX": 4,
+              "draw": [
+                ["rectFill", 1, 1, 6, 6, "#B0BEC5"],
+                ["pixel", 1, 1, "#000000"], ["pixel", 6, 1, "#000000"],
+                ["pixel", 1, 6, "#000000"], ["pixel", 6, 6, "#000000"],
+                ["rectFill", 3, 3, 2, 2, "#263238"]
+              ]
+            } | tojson }}
+
+  - id: ulanzi_robot_errore
+    alias: "Robot → Ulanzi: robot in errore"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: vacuum.robot
+        to: error
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/notify
+          retain: false
+          payload: >-
+            {{ {
+              "text": "ROBOT BLOCCATO!",
+              "textColor": "#EF5350",
+              "repeat": 4,
+              "textOffsetX": 4,
+              "draw": [
+                ["rectFill", 1, 1, 6, 6, "#EF5350"],
+                ["pixel", 1, 1, "#000000"], ["pixel", 6, 1, "#000000"],
+                ["pixel", 1, 6, "#000000"], ["pixel", 6, 6, "#000000"],
+                ["line", 3, 2, 3, 4, "#FFFFFF"], ["line", 4, 2, 4, 4, "#FFFFFF"],
+                ["rectFill", 3, 5, 2, 1, "#FFFFFF"]
+              ]
+            } | tojson }}

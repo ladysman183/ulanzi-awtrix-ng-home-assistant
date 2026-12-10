@@ -1,0 +1,109 @@
+# =====================================================================
+#  RACCOLTA RIFIUTI -> ULANZI TC001 (AWTRIX NG)
+#  La sera mostra cosa va fuori domani: cassonetto colorato (diviso a metà
+#  se le raccolte sono due, es. "Umido e Verde") + promemoria alle 20:30
+#  Va in coppia con la card "Raccolta Rifiuti" (stesso sensore)
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE
+#  1) sensor.spazzatura_domani -> sensore che scrive cosa si ritira domani
+#     (es. "Plastica", "Carta", "Umido e Verde", oppure niente)
+#  2) colori: nella "mappa" (2 punti) parola -> colore. Aggiungi le tue
+#     parole se il comune usa nomi diversi (es. 'multimateriale')
+#  3) orari: 18:00 compare, 9:00 sparisce, 20:30 promemoria
+#  4) "awtrix" -> prefisso MQTT del tuo orologio
+#  Colori: plastica azzurro, carta giallo, vetro blu, umido marrone,
+#          verde verde chiaro, secco grigio
+# =====================================================================
+
+automation:
+  # App serale: cassonetto colorato + tipo di rifiuto
+  - id: ulanzi_spazzatura_app
+    alias: "Spazzatura → Ulanzi: cosa va fuori domani"
+    mode: single
+    triggers:
+      - trigger: time
+        at: "18:00:00"
+      - trigger: time
+        at: "09:00:00"
+      - trigger: state
+        entity_id: sensor.spazzatura_domani
+      - trigger: homeassistant
+        event: start
+    variables:
+      testo: "{{ states('sensor.spazzatura_domani') }}"
+      colori: >-
+        {% set s = testo | lower %}
+        {% set mappa = [['plastic', '#4FC3F7'], ['carta', '#FDD835'], ['vetro', '#1E40C8'],
+                        ['umido', '#8D6E63'], ['secco', '#9E9E9E'], ['indifferenziat', '#9E9E9E'],
+                        ['verde', '#7CB342']] %}
+        {% set ns = namespace(c=[]) %}
+        {% for k, c in mappa %}
+          {% if k in s and c not in ns.c %}{% set ns.c = ns.c + [c] %}{% endif %}
+        {% endfor %}
+        {{ ns.c }}
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/spazzatura
+          retain: true
+          payload: >-
+            {% set ora = now().hour %}
+            {% if colori | count == 0 or (ora >= 9 and ora < 18) %}{% else %}
+            {% set c1 = colori[0] %}
+            {% set c2 = colori[1] if colori | count > 1 else colori[0] %}
+            {{ {
+              "text": testo | upper,
+              "textColor": c1 if colori | count == 1 else "#FFFFFF",
+              "textAlign": "center",
+              "textOffsetX": 4,
+              "draw": [
+                ["line", 3, 0, 4, 0, "#BDBDBD"],
+                ["line", 0, 1, 3, 1, c1], ["line", 4, 1, 7, 1, c2],
+                ["rectFill", 1, 2, 3, 6, c1], ["rectFill", 4, 2, 3, 6, c2],
+                ["line", 2, 3, 2, 6, "#000000"], ["line", 5, 3, 5, 6, "#000000"]
+              ]
+            } | tojson }}
+            {% endif %}
+
+  # Promemoria serale (silenzioso)
+  - id: ulanzi_spazzatura_notifica
+    alias: "Spazzatura → Ulanzi: promemoria serale"
+    mode: single
+    triggers:
+      - trigger: time
+        at: "20:30:00"
+    variables:
+      testo: "{{ states('sensor.spazzatura_domani') }}"
+      colori: >-
+        {% set s = testo | lower %}
+        {% set mappa = [['plastic', '#4FC3F7'], ['carta', '#FDD835'], ['vetro', '#1E40C8'],
+                        ['umido', '#8D6E63'], ['secco', '#9E9E9E'], ['indifferenziat', '#9E9E9E'],
+                        ['verde', '#7CB342']] %}
+        {% set ns = namespace(c=[]) %}
+        {% for k, c in mappa %}
+          {% if k in s and c not in ns.c %}{% set ns.c = ns.c + [c] %}{% endif %}
+        {% endfor %}
+        {{ ns.c }}
+    conditions:
+      - condition: template
+        value_template: "{{ colori | count > 0 }}"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/notify
+          retain: false
+          payload: >-
+            {% set c1 = colori[0] %}
+            {% set c2 = colori[1] if colori | count > 1 else colori[0] %}
+            {{ {
+              "text": "DOMANI: " ~ (testo | upper),
+              "textColor": c1,
+              "repeat": 3,
+              "textOffsetX": 4,
+              "draw": [
+                ["line", 3, 0, 4, 0, "#BDBDBD"],
+                ["line", 0, 1, 3, 1, c1], ["line", 4, 1, 7, 1, c2],
+                ["rectFill", 1, 2, 3, 6, c1], ["rectFill", 4, 2, 3, 6, c2],
+                ["line", 2, 3, 2, 6, "#000000"], ["line", 5, 3, 5, 6, "#000000"]
+              ]
+            } | tojson }}

@@ -1,0 +1,135 @@
+# =====================================================================
+#  ELETTRODOMESTICI -> ULANZI TC001 (AWTRIX NG)
+#  1) Notifica "LAVATRICE FINITA!" (anche asciugatrice e lavastoviglie)
+#     "Finita" = prima sopra 100 W, poi sotto 5 W per 3 minuti di fila
+#  2) App "chi consuma adesso": l'apparecchio che consuma di più
+#     (solo sopra 300 W), con fulmine giallo / arancio / rosso
+# ---------------------------------------------------------------------
+#  COSA CAMBIARE (cerca e sostituisci)
+#  1) sensor.lavatrice_potenza, sensor.asciugatrice_potenza,
+#     sensor.lavastoviglie_potenza -> sensori di potenza (W) delle prese
+#  2) nella lista "prese" dell'app consumo: aggiungi/togli apparecchi
+#     (NON mettere il frigo: comparirebbe di continuo, né prese che
+#     segnano consumi falsi da spente)
+#  3) "awtrix" -> prefisso MQTT del tuo orologio
+#  Dopo averlo aggiunto serve un RIAVVIO (crea 3 input_boolean)
+# =====================================================================
+
+input_boolean:
+  ulanzi_lavastoviglie_attiva:
+    name: "Ulanzi - lavastoviglie in funzione"
+    icon: mdi:dishwasher
+  ulanzi_lavatrice_attiva:
+    name: "Ulanzi - lavatrice in funzione"
+    icon: mdi:washing-machine
+  ulanzi_asciugatrice_attiva:
+    name: "Ulanzi - asciugatrice in funzione"
+    icon: mdi:tumble-dryer
+
+automation:
+  - id: ulanzi_elettrodomestici_finiti
+    alias: "Elettrodomestici → Ulanzi: ciclo finito"
+    mode: queued
+    triggers:
+      - trigger: numeric_state
+        entity_id:
+          - sensor.lavastoviglie_potenza
+          - sensor.lavatrice_potenza
+          - sensor.asciugatrice_potenza
+        above: 100
+        id: avvio
+      - trigger: numeric_state
+        entity_id:
+          - sensor.lavastoviglie_potenza
+          - sensor.lavatrice_potenza
+          - sensor.asciugatrice_potenza
+        below: 5
+        for: "00:03:00"
+        id: fine
+    variables:
+      info: >-
+        {{ {
+          'sensor.lavastoviglie_potenza': {'nome': 'LAVASTOVIGLIE', 'flag': 'input_boolean.ulanzi_lavastoviglie_attiva', 'col': '#4DD0E1'},
+          'sensor.lavatrice_potenza': {'nome': 'LAVATRICE', 'flag': 'input_boolean.ulanzi_lavatrice_attiva', 'col': '#4FC3F7'},
+          'sensor.asciugatrice_potenza': {'nome': 'ASCIUGATRICE', 'flag': 'input_boolean.ulanzi_asciugatrice_attiva', 'col': '#FFA726'}
+        }[trigger.entity_id] }}
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: avvio
+            sequence:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: "{{ info.flag }}"
+          - conditions:
+              - condition: trigger
+                id: fine
+              - condition: template
+                value_template: "{{ is_state(info.flag, 'on') }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: "{{ info.flag }}"
+              - action: mqtt.publish
+                data:
+                  topic: awtrix/cmd/display
+                  payload: '{"power":true}'
+              - action: mqtt.publish
+                data:
+                  topic: awtrix/cmd/notify
+                  retain: false
+                  payload: >-
+                    {{ {
+                      "text": info.nome ~ " FINITA!",
+                      "textColor": info.col,
+                      "repeat": 3,
+                      "textOffsetX": 4,
+                      "draw": [
+                        ["rect", 0, 0, 8, 8, "#B0BEC5"],
+                        ["pixel", 5, 1, "#66BB6A"],
+                        ["rect", 2, 3, 4, 4, info.col],
+                        ["rectFill", 3, 4, 2, 2, "#0D47A1"]
+                      ]
+                    } | tojson }}
+
+  # App: l'apparecchio che consuma di più adesso (solo sopra 300 W)
+  - id: ulanzi_elettrodomestici_chi_consuma
+    alias: "Elettrodomestici → Ulanzi: chi consuma adesso"
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        seconds: "/30"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: awtrix/cmd/apps/pushed/consumo
+          retain: true
+          payload: >-
+            {% set prese = [
+              ['sensor.lavatrice_potenza', 'LAVATRICE'],
+              ['sensor.asciugatrice_potenza', 'ASCIUGATRICE'],
+              ['sensor.lavastoviglie_potenza', 'LAVASTOVIGLIE'],
+              ['sensor.microonde_potenza', 'MICROONDE'],
+              ['sensor.piano_cottura_potenza', 'PIANO COTTURA']
+            ] %}
+            {% set ns = namespace(w=0, n='') %}
+            {% for e, n in prese %}
+              {% set w = states(e) | float(0) %}
+              {% if state_attr(e, 'unit_of_measurement') == 'kW' %}{% set w = w * 1000 %}{% endif %}
+              {% if w > ns.w %}{% set ns.w = w %}{% set ns.n = n %}{% endif %}
+            {% endfor %}
+            {% if ns.w < 300 %}{% else %}
+            {% set c = '#EF5350' if ns.w >= 2000 else ('#FFA000' if ns.w >= 1000 else '#FFD54F') %}
+            {% set t = ((ns.w / 1000) | round(1) | string ~ 'kW') if ns.w >= 1000 else ((ns.w | round(0) | int) | string ~ 'W') %}
+            {{ {
+              "text": ns.n ~ " " ~ t,
+              "textColor": c,
+              "textOffsetX": 4,
+              "draw": [
+                ["line", 5, 0, 2, 4, c],
+                ["line", 2, 4, 5, 4, c],
+                ["line", 5, 4, 2, 7, c]
+              ]
+            } | tojson }}
+            {% endif %}
