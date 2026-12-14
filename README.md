@@ -2,7 +2,7 @@
 
 ### 15 pacchetti pronti per trasformare l'orologio a pixel in un cruscotto della casa
 
-![Anteprima](img/anteprima.svg)
+<p align="center"><img src="orologio_smart.gif" width="600" alt="Orologio smart Ulanzi con Home Assistant"></p>
 
 Iscritti YouTube, TikTok e Telegram con la festa arcobaleno, fotovoltaico, batteria, rete, euro risparmiati, meteo, spazzatura di domani, posta arrivata, lavatrice finita, robot, garage, piscina… tutto sul **Ulanzi TC001** con firmware **AWTRIX NG**, comandato da **Home Assistant** via MQTT.
 
