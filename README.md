@@ -180,6 +180,7 @@ Fatto da **Ladysman183**: se ti è utile, passa a trovarmi!
 - 🎬 YouTube: [@Ladysman183](https://www.youtube.com/@Ladysman183)
 - 🎵 TikTok: [@ladysman183](https://www.tiktok.com/@ladysman183)
 - 🌡️ Card temperature di casa: [ha-card-temperature](https://github.com/ladysman183/ha-card-temperature)
+- 📬 Card cassetta della posta: [ha-card-posta](https://github.com/ladysman183/ha-card-posta)
 - 💻 Altri progetti Home Assistant (card Raccolta Rifiuti, Contatore Acqua Smart…): [github.com/ladysman183](https://github.com/ladysman183)
 - ☕ Tutti i link: [linktr.ee/ladysman183](https://linktr.ee/ladysman183)
 
